@@ -275,21 +275,43 @@ class SubscriberRepository {
     );
   }
 
-  Expression<bool> _subscribersFilter(String search) {
+  static final _subscriberNumberPattern = RegExp(
+    r'^(?:SUB-)?(\d+)$',
+    caseSensitive: false,
+  );
+
+  int? _parseSubscriberNumber(String query) {
+    final match = _subscriberNumberPattern.firstMatch(query);
+    if (match == null) return null;
+    final id = int.tryParse(match.group(1)!);
+    if (id == null || id <= 0) return null;
+    return id;
+  }
+
+  Expression<bool> _searchMatchExpression(String query) {
     final table = _database.subscribers;
-    final active = table.archivedAt.isNull();
-    final query = search.trim();
-    if (query.isEmpty) return active;
     final literal = query
         .replaceAll('\\', '\\\\')
         .replaceAll('%', '\\%')
         .replaceAll('_', '\\_');
     final pattern = '%$literal%';
-    return active &
-        (table.name.like(pattern, escapeChar: '\\') |
-            table.email.like(pattern, escapeChar: '\\') |
-            table.phone.like(pattern, escapeChar: '\\') |
-            table.postalCode.equals(query));
+    var match =
+        table.name.like(pattern, escapeChar: '\\') |
+        table.email.like(pattern, escapeChar: '\\') |
+        table.phone.like(pattern, escapeChar: '\\') |
+        table.postalCode.equals(query);
+    final subscriberId = _parseSubscriberNumber(query);
+    if (subscriberId != null) {
+      match = match | table.id.equals(subscriberId);
+    }
+    return match;
+  }
+
+  Expression<bool> _subscribersFilter(String search) {
+    final active = _database.subscribers.archivedAt.isNull();
+    final query = search.trim();
+    if (query.isEmpty) return active;
+    return active & _searchMatchExpression(query);
   }
 
   Expression<bool> _statusFilter(SubscriberFilter filter) {
@@ -592,13 +614,7 @@ class SubscriberRepository {
       select.where((subscriber) => subscriber.archivedAt.isNull());
     }
     if (normalizedQuery.isNotEmpty) {
-      final pattern = '%$normalizedQuery%';
-      select.where(
-        (subscriber) =>
-            subscriber.name.like(pattern) |
-            subscriber.email.like(pattern) |
-            subscriber.phone.like(pattern),
-      );
+      select.where((_) => _searchMatchExpression(normalizedQuery));
     }
 
     return select.get();

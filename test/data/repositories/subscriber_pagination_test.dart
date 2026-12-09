@@ -99,6 +99,63 @@ void main() {
     expect((await repository.getSubscribersPage(search: '560001')).total, 0);
   });
 
+  test('search matches subscriber number with or without prefix', () async {
+    final target = await repository.createSubscriber(
+      name: 'Number Target',
+      phone: '999-0001',
+    );
+    await repository.createSubscriber(name: 'Other Reader');
+
+    expect(
+      (await repository.getSubscribersPage(search: target.displayNumber))
+          .rows
+          .single
+          .id,
+      target.id,
+    );
+    expect(
+      (await repository.getSubscribersPage(
+        search: ' ${target.displayNumber.toLowerCase()} ',
+      )).rows.single.id,
+      target.id,
+    );
+    expect(
+      (await repository.getSubscribersPage(search: 'SUB-${target.id}'))
+          .rows
+          .single
+          .id,
+      target.id,
+    );
+    expect(
+      (await repository.getSubscribersPage(
+        search: target.id.toString().padLeft(6, '0'),
+      )).rows.single.id,
+      target.id,
+    );
+    expect(
+      (await repository.getSubscribersPage(search: '${target.id}'))
+          .rows
+          .single
+          .id,
+      target.id,
+    );
+
+    expect((await repository.getSubscribersPage(search: 'SUB-')).total, 0);
+    expect((await repository.getSubscribersPage(search: 'SUB-0')).total, 0);
+    expect((await repository.getSubscribersPage(search: '000000')).total, 0);
+    expect((await repository.getSubscribersPage(search: '-${target.id}')).total, 0);
+    expect(
+      (await repository.getSubscribersPage(search: 'SUB-00005')).rows.single.id,
+      5,
+    );
+
+    await repository.archiveSubscriber(target.id);
+    expect(
+      (await repository.getSubscribersPage(search: target.displayNumber)).total,
+      0,
+    );
+  });
+
   test(
     'classifies subscriber status by maximum expiry and filters it consistently',
     () async {

@@ -71,6 +71,32 @@ void main() {
         hasLength(1),
       );
       expect(await repository.searchSubscribers('555-0100'), hasLength(1));
+      expect(
+        (await repository.searchSubscribers(active.displayNumber))
+            .map((item) => item.id),
+        [active.id],
+      );
+      expect(
+        (await repository.searchSubscribers('sub-${active.id}'))
+            .map((item) => item.id),
+        [active.id],
+      );
+      expect(
+        (await repository.searchSubscribers('${active.id}'))
+            .map((item) => item.id),
+        [active.id],
+      );
+      expect(
+        await repository.searchSubscribers(archived.displayNumber),
+        isEmpty,
+      );
+      expect(
+        (await repository.searchSubscribers(
+          archived.displayNumber,
+          includeArchived: true,
+        )).map((item) => item.id),
+        [archived.id],
+      );
     },
   );
 

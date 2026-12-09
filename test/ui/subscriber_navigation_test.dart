@@ -40,7 +40,10 @@ void main() {
     await tester.runAsync(container.read(subscribersViewModelProvider).refresh);
     await tester.pumpAndSettle();
     expect(find.text('Search subscribers'), findsOneWidget);
-    expect(find.text('Enter name, email, phone, or exact pincode'), findsOneWidget);
+    expect(
+      find.text('Enter name, subscriber number, email, phone, or exact pincode'),
+      findsOneWidget,
+    );
     expect(find.byIcon(Icons.search), findsOneWidget);
     expect(find.byType(PaginatedDataTable), findsOneWidget);
     expect(tester.takeException(), isNull);
