@@ -25,6 +25,7 @@ class _SubscribersTableState extends State<SubscribersTable> {
     total: widget.model.total,
     onOpen: widget.onOpen,
     colorScheme: Theme.of(context).colorScheme,
+    textTheme: Theme.of(context).textTheme,
   );
   @override
   void initState() {
@@ -90,6 +91,7 @@ class _SubscribersTableState extends State<SubscribersTable> {
         ),
         const DataColumn(label: Text('Status')),
         const DataColumn(label: Text('Expires on')),
+        const DataColumn(label: Text('Pincode')),
       ],
       source: _source,
     );

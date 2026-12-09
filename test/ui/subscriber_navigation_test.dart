@@ -1,4 +1,5 @@
 import 'package:drift/native.dart';
+import 'package:flutter/gestures.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -11,6 +12,7 @@ import 'package:vanithabodhini/providers/database_provider.dart';
 import 'package:vanithabodhini/providers/router_provider.dart';
 import 'package:vanithabodhini/ui/subscribers/view_models/subscribers_view_model.dart';
 import 'package:vanithabodhini/ui/subscribers/view_models/subscriber_details_view_model.dart';
+import 'package:vanithabodhini/ui/subscribers/widgets/subscribers_table_source.dart';
 
 void main() {
   testWidgets('table and details work in a narrow dark layout', (tester) async {
@@ -460,6 +462,162 @@ void main() {
       expect(model.total, 2);
       expect(find.text('Kasaragod Subscriber'), findsOneWidget);
       expect(find.text('Kannur Subscriber'), findsOneWidget);
+
+      await tester.pumpWidget(const SizedBox());
+    },
+  );
+
+  test('formats pincode and truncates hover address cleanly', () {
+    expect(SubscribersTableSource.formatPincode(null), '—');
+    expect(SubscribersTableSource.formatPincode('   '), '—');
+    expect(SubscribersTableSource.formatPincode(' 682001 '), '682001');
+
+    expect(SubscribersTableSource.formatHoverAddress(null), '—');
+    expect(SubscribersTableSource.formatHoverAddress(' \n\t '), '—');
+    expect(
+      SubscribersTableSource.formatHoverAddress('10 Main Street\nKochi, Kerala'),
+      '10 Main Street Kochi, Kerala',
+    );
+
+    final exact = 'A' * 60;
+    expect(SubscribersTableSource.formatHoverAddress(exact), exact);
+
+    final long =
+        'House No. 42, Near Old Market Road, Ernakulam South, Kochi, Kerala, India';
+    final truncated = SubscribersTableSource.formatHoverAddress(long);
+    expect(truncated.length, lessThanOrEqualTo(60));
+    expect(truncated, endsWith('…'));
+  });
+
+  testWidgets(
+    'table displays pincode after expires on and shows truncated hover details',
+    (tester) async {
+      tester.view.physicalSize = const Size(1440, 800);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+
+      final database = AppDatabase(NativeDatabase.memory());
+      final container = ProviderContainer(
+        overrides: [databaseProvider.overrideWithValue(database)],
+      );
+      addTearDown(() async {
+        container.dispose();
+        await database.close();
+      });
+
+      final repo = SubscriberRepository(database);
+      late Subscriber withLongAddress;
+      late Subscriber withoutDetails;
+      await tester.runAsync(() async {
+        withLongAddress = await repo.createSubscriber(
+          name: 'Asha Menon',
+          postalAddress:
+              'Apartment 4B, Palm Grove Residency\nMG Road, Ernakulam, Kochi, Kerala',
+          postalCode: '682016',
+        );
+        withoutDetails = await repo.createSubscriber(
+          name: 'Bala Nair',
+        );
+      });
+
+      container.read(routerProvider).go('/subscribers');
+      await tester.pumpWidget(
+        UncontrolledProviderScope(container: container, child: const MainApp()),
+      );
+      final model = container.read(subscribersViewModelProvider);
+      await tester.runAsync(model.refresh);
+      await tester.pumpAndSettle();
+
+      // Verify column order puts Pincode right after Expires on.
+      final table = tester.widget<PaginatedDataTable>(
+        find.byType(PaginatedDataTable),
+      );
+      final columnLabels = [
+        for (final column in table.columns) (column.label as Text).data,
+      ];
+      expect(columnLabels, [
+        'Subscriber number',
+        'Name',
+        'Status',
+        'Expires on',
+        'Pincode',
+      ]);
+
+      // Verify pincode is shown for subscriber with postalCode and '—' fallback otherwise.
+      expect(find.text('682016'), findsOneWidget);
+      expect(find.text(withLongAddress.displayNumber), findsOneWidget);
+      expect(find.text(withoutDetails.displayNumber), findsOneWidget);
+
+      // Hover over Asha Menon row and verify floating tooltip content & small font.
+      final gesture = await tester.createGesture(kind: PointerDeviceKind.mouse);
+      addTearDown(gesture.removePointer);
+      await gesture.addPointer(location: Offset.zero);
+      await tester.pump();
+      await gesture.moveTo(tester.getCenter(find.text('Asha Menon')));
+      await tester.pump(const Duration(milliseconds: 350));
+      await tester.pumpAndSettle();
+
+      final expectedAddress = SubscribersTableSource.formatHoverAddress(
+        withLongAddress.postalAddress,
+      );
+      expect(expectedAddress, endsWith('…'));
+      final tooltipFinder = find.textContaining(
+        '${withLongAddress.displayNumber} · Asha Menon\n$expectedAddress',
+      );
+      expect(tooltipFinder, findsOneWidget);
+
+      final tooltipText = tester.widget<Text>(tooltipFinder);
+      final expectedFontSize =
+          Theme.of(
+            tester.element(find.byType(PaginatedDataTable)),
+          ).textTheme.bodySmall?.fontSize ??
+          12;
+      expect(tooltipText.textSpan?.style?.fontSize, expectedFontSize);
+
+      // Move directly from Asha Menon row to Bala Nair row (even while the
+      // first tooltip is open) and verify the second tooltip appears cleanly.
+      await gesture.moveTo(tester.getCenter(find.text('Bala Nair')));
+      await tester.pump(const Duration(milliseconds: 350));
+      await tester.pumpAndSettle();
+
+      expect(
+        find.textContaining('${withoutDetails.displayNumber} · Bala Nair\n—'),
+        findsOneWidget,
+      );
+
+      // Hover over the empty space to the right of '—' in Bala Nair's row
+      // (Pincode cell) and verify the cell hover target still triggers.
+      await gesture.moveTo(Offset.zero);
+      await tester.pump(const Duration(milliseconds: 200));
+      await tester.pumpAndSettle();
+
+      final balaRect = tester.getRect(find.text('Bala Nair'));
+      final pincodeHeaderRect = tester.getRect(find.text('Pincode'));
+      await gesture.moveTo(
+        Offset(pincodeHeaderRect.center.dx + 12, balaRect.center.dy),
+      );
+      await tester.pump(const Duration(milliseconds: 350));
+      await tester.pumpAndSettle();
+
+      expect(
+        find.textContaining('${withoutDetails.displayNumber} · Bala Nair\n—'),
+        findsOneWidget,
+      );
+
+      // Clicking a row while a tooltip is visible still navigates to details.
+      await tester.tap(find.text('Bala Nair'));
+      await tester.pump();
+      await tester.runAsync(
+        () => container.read(
+          subscriberDetailsViewModelProvider(withoutDetails.id).future,
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(
+        container.read(routerProvider).state.uri.path,
+        '/subscribers/${withoutDetails.id}',
+      );
 
       await tester.pumpWidget(const SizedBox());
     },
