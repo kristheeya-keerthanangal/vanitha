@@ -25,6 +25,8 @@ final mailingPdfPrinterProvider = Provider<MailingPdfPrinter>(
 
 enum PdfOutputAction { print, save }
 
+enum MailingListTab { full, selectable }
+
 final mailingListViewModelProvider = Provider.autoDispose<MailingListViewModel>(
   (ref) {
     final model = MailingListViewModel(
@@ -61,8 +63,40 @@ class MailingListViewModel extends ChangeNotifier {
   List<MailingListEntry> _entries = [];
   List<MailingListEntry> _rows = [];
   List<MailingListEntry> get rows => _rows;
+  MailingListTab activeTab = MailingListTab.full;
+  final Set<int> _selectedIds = <int>{};
+  String selectionSearch = '';
+  bool showSelectedOnly = false;
+
+  int get selectedCount => _selectedIds.length;
+  bool isSelected(int subscriberId) => _selectedIds.contains(subscriberId);
+  bool get allVisibleSelected =>
+      selectableRows.isNotEmpty &&
+      selectableRows.every((row) => _selectedIds.contains(row.subscriberId));
+
+  List<MailingListEntry> get selectableRows {
+    final query = selectionSearch.trim();
+    return _rows
+        .where((row) {
+          if (showSelectedOnly && !_selectedIds.contains(row.subscriberId)) {
+            return false;
+          }
+          if (query.isEmpty) return true;
+          return _matchesSelectionSearch(row, query);
+        })
+        .toList(growable: false);
+  }
+
+  List<MailingListEntry> get targetRows => switch (activeTab) {
+    MailingListTab.full => _rows,
+    MailingListTab.selectable =>
+      _rows
+          .where((row) => _selectedIds.contains(row.subscriberId))
+          .toList(growable: false),
+  };
+
   List<MailingListEntry> get incompleteRows =>
-      _rows.where((row) => row.hasIncompleteMailingDetails).toList();
+      targetRows.where((row) => row.hasIncompleteMailingDetails).toList();
   int get total => _rows.length;
   int get incompleteCount => incompleteRows.length;
 
@@ -96,7 +130,7 @@ class MailingListViewModel extends ChangeNotifier {
       !_disposed &&
       !loading &&
       error == null &&
-      total > 0 &&
+      targetRows.isNotEmpty &&
       !outputBusy &&
       !previewing &&
       fittingFailures.isEmpty;
@@ -104,6 +138,78 @@ class MailingListViewModel extends ChangeNotifier {
   int _request = 0;
   int _previewRequest = 0;
   bool _disposed = false;
+
+  void changeTab(MailingListTab tab) {
+    if (outputBusy || activeTab == tab) return;
+    activeTab = tab;
+    _invalidatePreview();
+    fittingFailures = const [];
+    notifyListeners();
+  }
+
+  void changeSelectionSearch(String value) {
+    if (selectionSearch == value) return;
+    selectionSearch = value;
+    notifyListeners();
+  }
+
+  void toggleShowSelectedOnly([bool? value]) {
+    final next = value ?? !showSelectedOnly;
+    if (showSelectedOnly == next) return;
+    showSelectedOnly = next;
+    notifyListeners();
+  }
+
+  void toggleSubscriber(int subscriberId) {
+    if (outputBusy) return;
+    if (!_selectedIds.add(subscriberId)) {
+      _selectedIds.remove(subscriberId);
+    }
+    _invalidatePreview();
+    fittingFailures = const [];
+    notifyListeners();
+  }
+
+  void selectAllVisible() {
+    if (outputBusy) return;
+    final previousCount = _selectedIds.length;
+    _selectedIds.addAll(selectableRows.map((row) => row.subscriberId));
+    if (_selectedIds.length == previousCount) return;
+    _invalidatePreview();
+    fittingFailures = const [];
+    notifyListeners();
+  }
+
+  void clearSelection() {
+    if (outputBusy || _selectedIds.isEmpty) return;
+    _selectedIds.clear();
+    _invalidatePreview();
+    fittingFailures = const [];
+    notifyListeners();
+  }
+
+  static final _prefixedNumberPattern = RegExp(
+    r'^sub-(\d+)$',
+    caseSensitive: false,
+  );
+
+  bool _matchesSelectionSearch(MailingListEntry entry, String query) {
+    final normalized = query.toLowerCase();
+    if (entry.name.toLowerCase().contains(normalized)) return true;
+    if (entry.displayNumber.toLowerCase().contains(normalized)) return true;
+    if ((entry.postalAddress ?? '').toLowerCase().contains(normalized)) {
+      return true;
+    }
+    if ((entry.postalCode ?? '').toLowerCase().contains(normalized)) {
+      return true;
+    }
+    final prefixedMatch = _prefixedNumberPattern.firstMatch(query);
+    if (prefixedMatch != null) {
+      final parsed = int.tryParse(prefixedMatch.group(1)!);
+      if (parsed != null && parsed == entry.subscriberId) return true;
+    }
+    return false;
+  }
 
   void changeOrientation(MailingOrientation value) {
     if (outputBusy) return;
@@ -225,6 +331,8 @@ class MailingListViewModel extends ChangeNotifier {
       );
       if (_disposed || request != _request) return;
       _entries = entries;
+      final validIds = _entries.map((entry) => entry.subscriberId).toSet();
+      _selectedIds.retainWhere(validIds.contains);
       _orderRows();
     } catch (_) {
       if (_disposed || request != _request) return;
@@ -247,7 +355,7 @@ class MailingListViewModel extends ChangeNotifier {
   Future<void> previewPdf() async {
     if (!canPreview) return;
     final snapshot = MailingPdfSnapshot(
-      subscribers: rows,
+      subscribers: targetRows,
       layout: MailingLayout(orientation: orientation, labelSize: labelSize),
       ordering: ordering,
       cuttingGuides: cuttingGuides,

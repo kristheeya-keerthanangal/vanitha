@@ -470,4 +470,89 @@ void main() {
     await Future<void>.delayed(Duration.zero);
     expect(disposed.rows, isEmpty);
   });
+
+  test(
+    'selectable tab filters, selects, generates only selected subscribers, and preserves valid selections on refresh',
+    () async {
+      await load();
+      expect(model.activeTab, MailingListTab.full);
+      expect(model.targetRows.map((row) => row.subscriberId), [3, 2, 1, 5, 4]);
+
+      final initialPreview = model.previewPdf();
+      pdf.requests.last.result.complete(Uint8List.fromList([1]));
+      await initialPreview;
+      expect(model.preview, isNotNull);
+
+      model.changeTab(MailingListTab.selectable);
+      expect(model.preview, isNull);
+      expect(model.previewInvalidated, isTrue);
+      expect(model.selectedCount, 0);
+      expect(model.canPreview, isFalse);
+      expect(model.incompleteCount, 0);
+
+      model.changeSelectionSearch('SUB-2');
+      expect(model.selectableRows.map((row) => row.subscriberId), [2]);
+      model.toggleSubscriber(2);
+      expect(model.selectedCount, 1);
+      expect(model.canPreview, isTrue);
+
+      model.changeSelectionSearch('682001');
+      expect(model.selectableRows.map((row) => row.subscriberId), [3]);
+      model.selectAllVisible();
+      expect(model.selectedCount, 2);
+
+      model.changeSelectionSearch('');
+      model.toggleShowSelectedOnly(true);
+      expect(model.selectableRows.map((row) => row.subscriberId), [3, 2]);
+      model.toggleShowSelectedOnly(false);
+
+      model.changeOrdering(MailingOrdering.postalCode);
+      final selectedPreview = model.previewPdf();
+      expect(pdf.requests.last.subscribers.map((row) => row.subscriberId), [
+        2,
+        3,
+      ]);
+      pdf.requests.last.result.complete(Uint8List.fromList([9, 8]));
+      await selectedPreview;
+      expect(model.preview!.snapshot.subscribers.map((r) => r.subscriberId), [
+        2,
+        3,
+      ]);
+
+      // Refresh keeping subscriber 2 but removing subscriber 3 prunes stale selection.
+      final refresh = model.refresh();
+      repository.requests.last.complete([mailingEntries[1], mailingEntries[2]]);
+      await refresh;
+      expect(model.selectedCount, 1);
+      expect(model.isSelected(2), isTrue);
+      expect(model.isSelected(3), isFalse);
+
+      model.clearSelection();
+      expect(model.selectedCount, 0);
+      expect(model.canPreview, isFalse);
+    },
+  );
+
+  test(
+    'unselecting a subscriber with a fitting failure clears the failure',
+    () async {
+      await load();
+      model.changeTab(MailingListTab.selectable);
+      model.toggleSubscriber(3);
+      model.toggleSubscriber(2);
+
+      final failed = model.previewPdf();
+      pdf.requests.last.result.completeError(
+        MailingTextFitFailure([mailingEntries[0]]),
+      );
+      await failed;
+      expect(model.fittingFailures, hasLength(1));
+      expect(model.canPreview, isFalse);
+
+      model.toggleSubscriber(3);
+      expect(model.fittingFailures, isEmpty);
+      expect(model.canPreview, isTrue);
+      expect(model.targetRows.map((row) => row.subscriberId), [2]);
+    },
+  );
 }

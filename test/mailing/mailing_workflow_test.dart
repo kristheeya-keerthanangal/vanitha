@@ -267,4 +267,69 @@ void main() {
       expect(model.fittingFailures, hasLength(1));
     },
   );
+
+  test(
+    'selectable tab generates and prints PDF only for selected subscribers from real data',
+    () async {
+      await seed();
+      model.changeTab(MailingListTab.selectable);
+      expect(model.canPreview, isFalse);
+
+      // Select only Anita (id 2) and Zally (id 1), skipping long-address subscriber 7.
+      model.changeSelectionSearch('SUB-000002');
+      expect(model.selectableRows.map((row) => row.subscriberId), [2]);
+      model.toggleSubscriber(2);
+
+      model.changeSelectionSearch('999999');
+      expect(model.selectableRows.map((row) => row.subscriberId), [1]);
+      model.selectAllVisible();
+
+      model.changeSelectionSearch('');
+      await model.previewPdf();
+      expect(model.previewError, isNull);
+      expect(model.fittingFailures, isEmpty);
+
+      final document = model.preview!;
+      expect(document.snapshot.subscribers.map((row) => row.subscriberId), [
+        2,
+        1,
+      ]);
+      expect(document.snapshot.pageCount, 1);
+
+      final pages = nativePdfPageStreams(document.bytes);
+      expect(pages, hasLength(1));
+      expect(pages.single, contains('(Anita)'));
+      expect(pages.single, contains('(Zally)'));
+      expect(pages.single, isNot(contains('(Bela)')));
+      expect(pages.single, isNot(contains('(ANITA)')));
+
+      await model.savePdf();
+      expect(model.outputMessage, 'PDF saved.');
+      expect(
+        await File('${directory.path}/labels.pdf').readAsBytes(),
+        document.bytes,
+      );
+
+      final printing = model.printPdf();
+      await Future<void>.delayed(Duration.zero);
+      final job = jobs.single;
+      final printed = await fromPrinter('onLayout', {
+        'job': job['job'],
+        'width': PdfPageFormat.a4.width,
+        'height': PdfPageFormat.a4.height,
+        'marginLeft': 0.0,
+        'marginTop': 0.0,
+        'marginRight': 0.0,
+        'marginBottom': 0.0,
+      });
+      expect(printed, document.bytes);
+      await fromPrinter('onCompleted', {
+        'job': job['job'],
+        'completed': true,
+        'error': null,
+      });
+      await printing;
+      expect(model.outputMessage, 'Print job submitted.');
+    },
+  );
 }

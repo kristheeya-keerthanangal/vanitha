@@ -1,3 +1,5 @@
+import 'dart:typed_data';
+
 import 'package:drift/native.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -442,5 +444,141 @@ void main() {
     expect(repository.postalOfficeRulesList.last, isNull);
     repository.requests.last.complete(mailingEntries);
     await tester.pumpAndSettle();
+  });
+
+  testWidgets(
+    'Selectable List tab lets users search, select addresses, and generate a subset list',
+    (tester) async {
+      await pumpPage(tester);
+      await load(tester);
+
+      expect(find.text('Full List'), findsOneWidget);
+      expect(find.text('Selectable List'), findsOneWidget);
+
+      await tester.tap(find.text('Selectable List'));
+      await tester.pumpAndSettle();
+
+      expect(find.text('Selected: 0 of 5'), findsOneWidget);
+      expect(
+        tester
+            .widget<FilledButton>(
+              find.widgetWithText(FilledButton, 'Generate list'),
+            )
+            .onPressed,
+        isNull,
+      );
+
+      // Search by subscriber number and select Bela.
+      await tester.enterText(
+        find.widgetWithText(TextField, 'Search subscribers'),
+        'SUB-000002',
+      );
+      await tester.pumpAndSettle();
+      expect(find.text('Bela · SUB-000002'), findsOneWidget);
+      expect(find.text('Anita · SUB-000003'), findsNothing);
+      await tester.tap(find.byKey(const ValueKey('selectable_2')));
+      await tester.pumpAndSettle();
+      expect(find.text('Selected: 1 of 5'), findsOneWidget);
+
+      // Clear search, select Anita too, and preview selected-only filter.
+      await tester.tap(find.byTooltip('Clear search'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('selectable_3')));
+      await tester.pumpAndSettle();
+      expect(find.text('Selected: 2 of 5'), findsOneWidget);
+      expect(find.text('Generate list (2)'), findsOneWidget);
+
+      await tester.tap(find.text('Selected only'));
+      await tester.pumpAndSettle();
+      expect(find.text('Anita · SUB-000003'), findsOneWidget);
+      expect(find.text('Bela · SUB-000002'), findsOneWidget);
+      expect(find.text('Chitra · SUB-000001'), findsNothing);
+
+      // Generate list sends only the two selected subscribers.
+      await tester.tap(find.text('Generate list (2)'));
+      await tester.pump();
+      expect(
+        pdf.requests.single.subscribers.map((entry) => entry.subscriberId),
+        [3, 2],
+      );
+      pdf.requests.single.result.complete(Uint8List.fromList([1, 2, 3]));
+      await tester.pump();
+      await tester.pump();
+      expect(find.text('Save PDF'), findsOneWidget);
+      expect(find.text('Print PDF'), findsOneWidget);
+
+      await tester.tap(find.byTooltip('Close preview'));
+      await tester.pumpAndSettle();
+
+      // Trailing details button opens subscriber details without toggling selection.
+      await tester.tap(
+        find
+            .descendant(
+              of: find.byKey(const ValueKey('selectable_3')),
+              matching: find.byTooltip('View subscriber details'),
+            ),
+      );
+      await tester.pumpAndSettle();
+      expect(find.text('Subscriber 3'), findsOneWidget);
+    },
+  );
+
+  testWidgets(
+    'Selectable List supports Select all matching and Clear actions',
+    (tester) async {
+      await pumpPage(tester);
+      await load(tester);
+
+      await tester.tap(find.text('Selectable List'));
+      await tester.pumpAndSettle();
+
+      await tester.enterText(
+        find.widgetWithText(TextField, 'Search subscribers'),
+        '110001',
+      );
+      await tester.pumpAndSettle();
+      expect(find.text('Select all matching'), findsOneWidget);
+      await tester.tap(find.text('Select all matching'));
+      await tester.pumpAndSettle();
+      expect(find.text('Selected: 2 of 5'), findsOneWidget);
+      expect(
+        find.text('1 selected subscriber has incomplete mailing details.'),
+        findsOneWidget,
+      );
+
+      await tester.tap(find.text('Clear'));
+      await tester.pumpAndSettle();
+      expect(find.text('Selected: 0 of 5'), findsOneWidget);
+      expect(
+        find.text('1 selected subscriber has incomplete mailing details.'),
+        findsNothing,
+      );
+    },
+  );
+
+  testWidgets('Selectable List fits a narrow viewport without overflow', (
+    tester,
+  ) async {
+    await pumpPage(tester);
+    tester.view.physicalSize = const Size(400, 700);
+    await tester.pump();
+    await load(tester);
+
+    await tester.tap(find.text('Selectable List'));
+    await tester.pumpAndSettle();
+    expect(find.text('Selected: 0 of 5'), findsOneWidget);
+
+    await tester.ensureVisible(find.text('Select all'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Select all'));
+    await tester.pumpAndSettle();
+    expect(find.text('Selected: 5 of 5'), findsOneWidget);
+    expect(
+      tester
+          .widget<TextButton>(find.widgetWithText(TextButton, 'Select all'))
+          .onPressed,
+      isNull,
+    );
+    expect(tester.takeException(), isNull);
   });
 }

@@ -286,6 +286,8 @@ String _formatDate(DateTime date) =>
     '${date.month.toString().padLeft(2, '0')}-'
     '${date.day.toString().padLeft(2, '0')}';
 
+String formatSubscriberNumber(int id) => 'SUB-${id.toString().padLeft(6, '0')}';
+
 extension SubscriberDisplayNumber on Subscriber {
-  String get displayNumber => 'SUB-${id.toString().padLeft(6, '0')}';
+  String get displayNumber => formatSubscriberNumber(id);
 }

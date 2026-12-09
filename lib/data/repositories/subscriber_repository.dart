@@ -34,6 +34,7 @@ class MailingListEntry {
   bool get isPostalCodeMissing => postalCode?.trim().isEmpty ?? true;
   bool get hasIncompleteMailingDetails =>
       isAddressMissing || isPostalCodeMissing;
+  String get displayNumber => formatSubscriberNumber(subscriberId);
 }
 
 class SubscriberPage {
