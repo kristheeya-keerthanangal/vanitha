@@ -17,7 +17,7 @@ enum SubscriberPlanFilter { all, annual, multiYear, lifetime }
 
 enum SubscriberOriginFilter { all, domestic, foreign }
 
-enum MailingListFilter { active, expired, all }
+enum MailingListFilter { active, expiringInThreeMonths, expired, all }
 
 class MailingListEntry {
   const MailingListEntry({
@@ -60,11 +60,13 @@ class SubscriberStatus {
 }
 
 class SubscriberRepository {
-  SubscriberRepository(this._database)
-    : _subscriptionExpiry = SubscriptionExpiry(_database);
+  SubscriberRepository(this._database, {DateTime Function()? clock})
+    : _clock = clock ?? DateTime.now,
+      _subscriptionExpiry = SubscriptionExpiry(_database, clock: clock);
 
   final AppDatabase _database;
   final SubscriptionExpiry _subscriptionExpiry;
+  final DateTime Function() _clock;
 
   Future<String> exportSubscribers() async {
     final query = _database.select(_database.subscribers)
@@ -147,12 +149,20 @@ class SubscriberRepository {
     List<PostalOfficeRule>? postalOfficeRules,
   }) async {
     final table = _database.subscribers;
+    final now = _clock();
     final statusPredicate = switch (filter) {
       MailingListFilter.active => _subscriptionExpiry.statusForSubscriber(
         SubscriptionStatus.active,
         table.id,
         edition: 'offline',
       ),
+      MailingListFilter.expiringInThreeMonths =>
+        _subscriptionExpiry.expiringBetweenForSubscriber(
+          table.id,
+          startMonth: SubscriptionExpiry.formatMonth(now),
+          endMonth: SubscriptionExpiry.addCalendarMonths(now, 2),
+          edition: 'offline',
+        ),
       MailingListFilter.expired => _subscriptionExpiry.statusForSubscriber(
         SubscriptionStatus.expired,
         table.id,

@@ -82,7 +82,7 @@ class DashboardRepository {
   Future<DashboardStats> getDashboardStats({int? expiringLimit}) async {
     final now = _clock();
     final currentMonth = SubscriptionExpiry.formatMonth(now);
-    final windowEndMonth = _addCalendarMonths(now, 2);
+    final windowEndMonth = SubscriptionExpiry.addCalendarMonths(now, 2);
 
     return _database.transaction(() async {
       final subscribers = await (_database.select(
@@ -246,13 +246,6 @@ class DashboardRepository {
 
   static String _monthPrefix(String value) =>
       value.length >= 7 ? value.substring(0, 7) : value;
-
-  static String _addCalendarMonths(DateTime date, int offsetMonths) {
-    final totalMonths = date.year * 12 + (date.month - 1) + offsetMonths;
-    final year = totalMonths ~/ 12;
-    final month = totalMonths % 12 + 1;
-    return '${year.toString().padLeft(4, '0')}-${month.toString().padLeft(2, '0')}';
-  }
 
   static bool _isCreatedInMonth(
     String createdAt,

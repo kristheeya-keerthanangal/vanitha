@@ -458,4 +458,314 @@ void main() {
       {sub1.id, sub2.id, sub3.id, sub4.id},
     );
   });
+
+  test(
+    'filters mailing list by expiring in 3 months for offline edition',
+    () async {
+      final fixedNow = DateTime(2026, 12, 9);
+      final clockedRepository = SubscriberRepository(
+        database,
+        clock: () => fixedNow,
+      );
+      final subscriptions = SubscriptionRepository(database);
+
+      // 1. Expired offline (2026-11) -> excluded
+      final expired = await clockedRepository.createSubscriber(
+        name: 'Expired',
+        postalCode: '682001',
+      );
+      await subscriptions.createSubscription(
+        subscriberId: expired.id,
+        edition: 'offline',
+        planType: 'annual',
+        durationYears: 1,
+        startYear: 2025,
+        startMonth: 12,
+      );
+
+      // 2. Expiring this month (2026-12) -> included
+      final expiringThisMonth = await clockedRepository.createSubscriber(
+        name: 'Expiring Dec',
+        postalCode: '682001',
+      );
+      await subscriptions.createSubscription(
+        subscriberId: expiringThisMonth.id,
+        edition: 'offline',
+        planType: 'annual',
+        durationYears: 1,
+        startYear: 2026,
+        startMonth: 1,
+      );
+
+      // 3. Expiring in 2nd month across year rollover (2027-01) -> included
+      final expiringNextMonth = await clockedRepository.createSubscriber(
+        name: 'Expiring Jan',
+        postalCode: '682001',
+      );
+      await subscriptions.createSubscription(
+        subscriberId: expiringNextMonth.id,
+        edition: 'offline',
+        planType: 'annual',
+        durationYears: 1,
+        startYear: 2026,
+        startMonth: 2,
+      );
+
+      // 4. Expiring at 3-month window end (2027-02) -> included
+      final expiringWindowEnd = await clockedRepository.createSubscriber(
+        name: 'Expiring Feb',
+        postalCode: '682001',
+      );
+      await subscriptions.createSubscription(
+        subscriberId: expiringWindowEnd.id,
+        edition: 'offline',
+        planType: 'annual',
+        durationYears: 1,
+        startYear: 2026,
+        startMonth: 3,
+      );
+
+      // 5. Expiring outside window (2027-03) -> excluded
+      final expiringOutside = await clockedRepository.createSubscriber(
+        name: 'Expiring Mar',
+        postalCode: '682001',
+      );
+      await subscriptions.createSubscription(
+        subscriberId: expiringOutside.id,
+        edition: 'offline',
+        planType: 'annual',
+        durationYears: 1,
+        startYear: 2026,
+        startMonth: 4,
+      );
+
+      // 6. Renewed offline subscriber (2026-12 + 2027-12) -> excluded
+      final renewedOffline = await clockedRepository.createSubscriber(
+        name: 'Renewed Offline',
+        postalCode: '682001',
+      );
+      await subscriptions.createSubscription(
+        subscriberId: renewedOffline.id,
+        edition: 'offline',
+        planType: 'annual',
+        durationYears: 1,
+        startYear: 2026,
+        startMonth: 1,
+      );
+      await subscriptions.createSubscription(
+        subscriberId: renewedOffline.id,
+        edition: 'offline',
+        planType: 'annual',
+        durationYears: 1,
+        startYear: 2027,
+        startMonth: 1,
+      );
+
+      // 7. Expired offline + renewed into 3-month window -> included
+      final revertedIntoWindow = await clockedRepository.createSubscriber(
+        name: 'Renewed Into Window',
+        postalCode: '682001',
+      );
+      await subscriptions.createSubscription(
+        subscriberId: revertedIntoWindow.id,
+        edition: 'offline',
+        planType: 'annual',
+        durationYears: 1,
+        startYear: 2025,
+        startMonth: 1,
+      );
+      await subscriptions.createSubscription(
+        subscriberId: revertedIntoWindow.id,
+        edition: 'offline',
+        planType: 'annual',
+        durationYears: 1,
+        startYear: 2026,
+        startMonth: 2,
+      );
+
+      // 8. Online-only expiring in window -> excluded
+      final onlineOnly = await clockedRepository.createSubscriber(
+        name: 'Online Only',
+        postalCode: '682001',
+      );
+      await subscriptions.createSubscription(
+        subscriberId: onlineOnly.id,
+        edition: 'online',
+        planType: 'annual',
+        durationYears: 1,
+        startYear: 2026,
+        startMonth: 1,
+      );
+
+      // 9. Offline expiring in window + online expiring later -> included
+      final mixedEditions = await clockedRepository.createSubscriber(
+        name: 'Mixed Editions',
+        postalCode: '682001',
+      );
+      await subscriptions.createSubscription(
+        subscriberId: mixedEditions.id,
+        edition: 'offline',
+        planType: 'annual',
+        durationYears: 1,
+        startYear: 2026,
+        startMonth: 1,
+      );
+      await subscriptions.createSubscription(
+        subscriberId: mixedEditions.id,
+        edition: 'online',
+        planType: 'annual',
+        durationYears: 1,
+        startYear: 2027,
+        startMonth: 6,
+      );
+
+      // 10. Archived future offline subscription should be ignored
+      final archivedFuture = await clockedRepository.createSubscriber(
+        name: 'Archived Future',
+        postalCode: '682001',
+      );
+      await subscriptions.createSubscription(
+        subscriberId: archivedFuture.id,
+        edition: 'offline',
+        planType: 'annual',
+        durationYears: 1,
+        startYear: 2026,
+        startMonth: 2,
+      );
+      final archivedSub = await subscriptions.createSubscription(
+        subscriberId: archivedFuture.id,
+        edition: 'offline',
+        planType: 'annual',
+        durationYears: 1,
+        startYear: 2027,
+        startMonth: 2,
+      );
+      await subscriptions.archiveSubscription(archivedSub.id);
+
+      // 11. Archived subscriber expiring in window -> excluded
+      final archivedSubscriber = await clockedRepository.createSubscriber(
+        name: 'Archived Subscriber',
+        postalCode: '682001',
+      );
+      await subscriptions.createSubscription(
+        subscriberId: archivedSubscriber.id,
+        edition: 'offline',
+        planType: 'annual',
+        durationYears: 1,
+        startYear: 2026,
+        startMonth: 1,
+      );
+      await clockedRepository.archiveSubscriber(archivedSubscriber.id);
+
+      final result = await clockedRepository.getMailingList(
+        filter: MailingListFilter.expiringInThreeMonths,
+      );
+
+      expect(result.map((e) => e.subscriberId).toSet(), {
+        expiringThisMonth.id,
+        expiringNextMonth.id,
+        expiringWindowEnd.id,
+        revertedIntoWindow.id,
+        mixedEditions.id,
+        archivedFuture.id,
+      });
+
+      // Composes with postal office rules.
+      final filteredByPin = await clockedRepository.getMailingList(
+        filter: MailingListFilter.expiringInThreeMonths,
+        postalOfficeRules: const [
+          PostalOfficeRule(
+            id: 1,
+            postalOfficeId: 1,
+            operation: 'include',
+            matchMethod: 'exact',
+            startValue: '682001',
+            endValue: null,
+          ),
+        ],
+      );
+      expect(filteredByPin.map((e) => e.subscriberId).toSet(), {
+        expiringThisMonth.id,
+        expiringNextMonth.id,
+        expiringWindowEnd.id,
+        revertedIntoWindow.id,
+        mixedEditions.id,
+        archivedFuture.id,
+      });
+
+      final nonMatchingPin = await clockedRepository.getMailingList(
+        filter: MailingListFilter.expiringInThreeMonths,
+        postalOfficeRules: const [
+          PostalOfficeRule(
+            id: 1,
+            postalOfficeId: 1,
+            operation: 'include',
+            matchMethod: 'exact',
+            startValue: '670001',
+            endValue: null,
+          ),
+        ],
+      );
+      expect(nonMatchingPin, isEmpty);
+    },
+  );
+
+  test(
+    'expiring in 3 months handles legacy YYYY-MM-DD dates and 31st-of-month clocks',
+    () async {
+      // Jan 31 + 2 calendar months must be Mar (2026-03), not Apr.
+      final jan31Repository = SubscriberRepository(
+        database,
+        clock: () => DateTime(2026, 1, 31),
+      );
+      final febLegacy = await jan31Repository.createSubscriber(
+        name: 'Feb Legacy',
+        postalCode: '682001',
+      );
+      final marLegacy = await jan31Repository.createSubscriber(
+        name: 'Mar Legacy',
+        postalCode: '682001',
+      );
+      final aprLegacy = await jan31Repository.createSubscriber(
+        name: 'Apr Legacy',
+        postalCode: '682001',
+      );
+      await database.batch((batch) {
+        batch.insertAll(database.subscriptions, [
+          SubscriptionsCompanion.insert(
+            subscriberId: febLegacy.id,
+            edition: 'offline',
+            planType: 'annual',
+            durationYears: 1,
+            startDate: '2025-03-01',
+            expiryDate: '2026-02-28',
+          ),
+          SubscriptionsCompanion.insert(
+            subscriberId: marLegacy.id,
+            edition: 'offline',
+            planType: 'annual',
+            durationYears: 1,
+            startDate: '2025-04-01',
+            expiryDate: '2026-03-15',
+          ),
+          SubscriptionsCompanion.insert(
+            subscriberId: aprLegacy.id,
+            edition: 'offline',
+            planType: 'annual',
+            durationYears: 1,
+            startDate: '2025-05-01',
+            expiryDate: '2026-04-01',
+          ),
+        ]);
+      });
+
+      final result = await jan31Repository.getMailingList(
+        filter: MailingListFilter.expiringInThreeMonths,
+      );
+      expect(result.map((e) => e.subscriberId).toSet(), {
+        febLegacy.id,
+        marLegacy.id,
+      });
+    },
+  );
 }

@@ -1,5 +1,6 @@
 import 'dart:typed_data';
 
+import 'package:drift/drift.dart' hide isNull, isNotNull;
 import 'package:drift/native.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -7,6 +8,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
 import 'package:vanithabodhini/data/app_database.dart';
 import 'package:vanithabodhini/data/repositories/postal_office_repository.dart';
+import 'package:vanithabodhini/data/repositories/subscriber_repository.dart';
 import 'package:vanithabodhini/main.dart';
 import 'package:vanithabodhini/mailing/mailing_pdf.dart';
 import 'package:vanithabodhini/providers/database_provider.dart';
@@ -389,6 +391,14 @@ void main() {
     await tester.ensureVisible(dropdown);
     await tester.tap(dropdown);
     await tester.pumpAndSettle();
+    await tester.tap(find.text('Expiring in 3 months').last);
+    await tester.pump();
+    expect(repository.filters.last, MailingListFilter.expiringInThreeMonths);
+    repository.requests.last.complete([mailingEntries.first]);
+    await tester.pumpAndSettle();
+
+    await tester.tap(dropdown);
+    await tester.pumpAndSettle();
     await tester.tap(find.text('Expired').last);
     await tester.pump();
     expect(repository.filters.last, MailingListFilter.expired);
@@ -581,4 +591,96 @@ void main() {
     );
     expect(tester.takeException(), isNull);
   });
+
+  testWidgets(
+    'end-to-end with real repository: Expiring in 3 months filters and generates PDF preview',
+    (tester) async {
+      final realRepo = SubscriberRepository(
+        database,
+        clock: () => DateTime(2026, 12, 9),
+      );
+      final expiringSoonSub = await realRepo.createSubscriber(
+        name: 'Expiring Soon Reader',
+        postalAddress: '12 Lake Road',
+        postalCode: '682001',
+      );
+      final futureSub = await realRepo.createSubscriber(
+        name: 'Later Reader',
+        postalAddress: '99 Hill Road',
+        postalCode: '682002',
+      );
+      await database.batch((batch) {
+        batch.insertAll(database.subscriptions, [
+          SubscriptionsCompanion.insert(
+            subscriberId: expiringSoonSub.id,
+            edition: 'offline',
+            planType: 'annual',
+            durationYears: 1,
+            startDate: '2026-02',
+            expiryDate: '2027-01',
+          ),
+          SubscriptionsCompanion.insert(
+            subscriberId: futureSub.id,
+            edition: 'offline',
+            planType: 'annual',
+            durationYears: 1,
+            startDate: '2026-04',
+            expiryDate: '2027-03',
+          ),
+        ]);
+      });
+
+      final realContainer = ProviderContainer(
+        overrides: [
+          databaseProvider.overrideWithValue(database),
+          subscriberRepositoryProvider.overrideWithValue(realRepo),
+        ],
+      );
+      addTearDown(realContainer.dispose);
+
+      tester.view.physicalSize = const Size(1200, 1000);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+
+      await tester.pumpWidget(
+        UncontrolledProviderScope(
+          container: realContainer,
+          child: const MaterialApp(home: Scaffold(body: MailingListPage())),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      expect(find.text('Subscribers: 2'), findsOneWidget);
+      expect(find.text('Expiring Soon Reader'), findsOneWidget);
+      expect(find.text('Later Reader'), findsOneWidget);
+
+      final dropdown = find.byType(DropdownButton<MailingListFilter>);
+      await tester.ensureVisible(dropdown);
+      await tester.tap(dropdown);
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Expiring in 3 months').last);
+      await tester.pumpAndSettle();
+
+      expect(find.text('Subscribers: 1'), findsOneWidget);
+      expect(find.text('Expiring Soon Reader'), findsOneWidget);
+      expect(find.text('Later Reader'), findsNothing);
+
+      await tester.tap(find.text('Generate list'));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 200));
+
+      final model = realContainer.read(mailingListViewModelProvider);
+      expect(model.preview, isNotNull);
+      expect(
+        model.preview!.snapshot.subscribers.map((s) => s.subscriberId),
+        [expiringSoonSub.id],
+      );
+      expect(find.text('Save PDF'), findsOneWidget);
+      expect(find.text('Print PDF'), findsOneWidget);
+
+      await tester.tap(find.byTooltip('Close preview'));
+      await tester.pumpAndSettle();
+    },
+  );
 }

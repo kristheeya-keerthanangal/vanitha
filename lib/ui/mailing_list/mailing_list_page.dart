@@ -498,6 +498,7 @@ class _MailingSettings extends StatelessWidget {
         value: model.filter,
         options: const {
           MailingListFilter.active: 'Active',
+          MailingListFilter.expiringInThreeMonths: 'Expiring in 3 months',
           MailingListFilter.expired: 'Expired',
           MailingListFilter.all: 'All',
         },

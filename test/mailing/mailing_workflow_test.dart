@@ -332,4 +332,95 @@ void main() {
       expect(model.outputMessage, 'Print job submitted.');
     },
   );
+
+  test(
+    'expiring in 3 months filter generates, saves, and prints PDF only for matching offline subscribers',
+    () async {
+      final clockedRepo = SubscriberRepository(
+        database,
+        clock: () => DateTime(2026, 12, 9),
+      );
+      final expiringModel = MailingListViewModel(clockedRepo);
+      addTearDown(expiringModel.dispose);
+
+      Future<int> addSubscriber(
+        String name,
+        String edition,
+        String expiryDate,
+      ) async {
+        final sub = await clockedRepo.createSubscriber(
+          name: name,
+          postalAddress: '10 Main St',
+          postalCode: '682001',
+        );
+        await database.into(database.subscriptions).insert(
+          SubscriptionsCompanion.insert(
+            subscriberId: sub.id,
+            edition: edition,
+            planType: 'annual',
+            durationYears: 1,
+            startDate: '2026-01',
+            expiryDate: expiryDate,
+          ),
+        );
+        return sub.id;
+      }
+
+      final decId = await addSubscriber('ExpiringDec', 'offline', '2026-12');
+      final febId = await addSubscriber('ExpiringFeb', 'offline', '2027-02');
+      await addSubscriber('FutureMar', 'offline', '2027-03');
+      await addSubscriber('ExpiredNov', 'offline', '2026-11');
+      await addSubscriber('OnlineDec', 'online', '2026-12');
+
+      await expiringModel.refresh();
+      expect(expiringModel.total, 3); // ExpiringDec, ExpiringFeb, FutureMar
+
+      expiringModel.changeFilter(MailingListFilter.expiringInThreeMonths);
+      await Future<void>.delayed(const Duration(milliseconds: 50));
+
+      expect(expiringModel.rows.map((r) => r.subscriberId).toSet(), {
+        decId,
+        febId,
+      });
+
+      await expiringModel.previewPdf();
+      expect(expiringModel.previewError, isNull);
+      final document = expiringModel.preview!;
+      final pages = nativePdfPageStreams(document.bytes);
+      expect(pages, hasLength(1));
+      expect(pages.single, contains('(ExpiringDec)'));
+      expect(pages.single, contains('(ExpiringFeb)'));
+      expect(pages.single, isNot(contains('(FutureMar)')));
+      expect(pages.single, isNot(contains('(ExpiredNov)')));
+      expect(pages.single, isNot(contains('(OnlineDec)')));
+
+      await expiringModel.savePdf();
+      expect(expiringModel.outputMessage, 'PDF saved.');
+      expect(
+        await File('${directory.path}/labels.pdf').readAsBytes(),
+        document.bytes,
+      );
+
+      final printing = expiringModel.printPdf();
+      await Future<void>.delayed(Duration.zero);
+      final job = jobs.single;
+      final printed = await fromPrinter('onLayout', {
+        'job': job['job'],
+        'width': PdfPageFormat.a4.width,
+        'height': PdfPageFormat.a4.height,
+        'marginLeft': 0.0,
+        'marginTop': 0.0,
+        'marginRight': 0.0,
+        'marginBottom': 0.0,
+      });
+      expect(printed, document.bytes);
+      await fromPrinter('onCompleted', {
+        'job': job['job'],
+        'completed': true,
+        'error': null,
+      });
+      await printing;
+      expect(expiringModel.outputMessage, 'Print job submitted.');
+    },
+  );
 }

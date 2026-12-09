@@ -11,9 +11,11 @@ import 'tables/subscriptions.dart';
 /// SQL predicate uses the equivalent `EXISTS`/`NOT EXISTS` form so it can be
 /// used while filtering subscribers without loading every subscription row.
 class SubscriptionExpiry {
-  SubscriptionExpiry(this._database);
+  SubscriptionExpiry(this._database, {DateTime Function()? clock})
+    : _clock = clock ?? DateTime.now;
 
   final AppDatabase _database;
+  final DateTime Function() _clock;
 
   /// Returns the latest non-archived expiry for an active subscriber.
   Future<String?> getEffectiveExpiryDate(int subscriberId) async {
@@ -71,7 +73,7 @@ class SubscriptionExpiry {
     Expression<bool> Function(Subscriptions row, String currentMonth) predicate, {
     String? edition,
   }) {
-    final thisMonth = currentMonth();
+    final thisMonth = formatMonth(_clock());
     final subscriptions = _database.select(_database.subscriptions)
       ..where(
         (row) =>
@@ -119,7 +121,7 @@ class SubscriptionExpiry {
     String planType,
     Expression<int> subscriberId,
   ) {
-    final thisMonth = currentMonth();
+    final thisMonth = formatMonth(_clock());
     final subscriptions = _database.subscriptions;
     final latestPlanQuery = _database.selectOnly(subscriptions)
       ..addColumns([subscriptions.planType])
@@ -135,6 +137,30 @@ class SubscriptionExpiry {
       ])
       ..limit(1);
     return subqueryExpression<String>(latestPlanQuery).equals(planType);
+  }
+
+  /// Returns the SQL predicate for an active subscriber whose effective
+  /// subscription expires between [startMonth] and [endMonth] (inclusive).
+  Expression<bool> expiringBetweenForSubscriber(
+    Expression<int> subscriberId, {
+    required String startMonth,
+    required String endMonth,
+    String? edition,
+  }) {
+    final subscriptions = _database.subscriptions;
+    final latestExpiry = subscriptions.expiryDate.substr(1, 7).max();
+    final latestExpiryQuery = _database.selectOnly(subscriptions)
+      ..addColumns([latestExpiry])
+      ..where(
+        subscriptions.subscriberId.equalsExp(subscriberId) &
+            subscriptions.archivedAt.isNull() &
+            (edition == null
+                ? const Constant(true)
+                : subscriptions.edition.equals(edition)),
+      );
+    final effectiveExpiry = subqueryExpression<String>(latestExpiryQuery);
+    return effectiveExpiry.isBiggerOrEqualValue(startMonth) &
+        effectiveExpiry.isSmallerOrEqualValue(endMonth);
   }
 
   /// Expiry months are inclusive, so a subscription expiring in the current month
@@ -160,6 +186,13 @@ class SubscriptionExpiry {
   static String formatMonth(DateTime date) =>
       '${date.year.toString().padLeft(4, '0')}-'
       '${date.month.toString().padLeft(2, '0')}';
+
+  static String addCalendarMonths(DateTime date, int offsetMonths) {
+    final totalMonths = date.year * 12 + (date.month - 1) + offsetMonths;
+    final year = totalMonths ~/ 12;
+    final month = totalMonths % 12 + 1;
+    return '${year.toString().padLeft(4, '0')}-${month.toString().padLeft(2, '0')}';
+  }
 
   static String formatDate(DateTime date) => formatMonth(date);
 }

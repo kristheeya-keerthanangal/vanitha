@@ -383,6 +383,15 @@ void main() {
       await Future<void>.delayed(Duration.zero);
       expect(model.rows, expiredEntries);
       expect(model.total, 1);
+
+      model.changeFilter(MailingListFilter.expiringInThreeMonths);
+      expect(model.filter, MailingListFilter.expiringInThreeMonths);
+      expect(repository.filters.last, MailingListFilter.expiringInThreeMonths);
+      final expiringEntries = mailingEntries.take(2).toList();
+      repository.requests.last.complete(expiringEntries);
+      await Future<void>.delayed(Duration.zero);
+      expect(model.rows, expiringEntries);
+      expect(model.total, 2);
     },
   );
 
