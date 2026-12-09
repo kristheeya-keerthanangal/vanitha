@@ -324,6 +324,171 @@ void main() {
   );
 
   test(
+    'filters by latest active subscription plan type and excludes expired or archived plans',
+    () async {
+      final subscriptions = SubscriptionRepository(database);
+      final today = DateTime.now();
+
+      final annual = await repository.createSubscriber(
+        name: 'Plan Reader Annual',
+        isForeign: false,
+      );
+      final multiYear = await repository.createSubscriber(
+        name: 'Plan Reader Multi',
+        isForeign: true,
+      );
+      final lifetime = await repository.createSubscriber(
+        name: 'Plan Reader Lifetime',
+        isForeign: false,
+      );
+      final upgradedToLifetime = await repository.createSubscriber(
+        name: 'Plan Reader Upgraded',
+      );
+      final expiredAnnual = await repository.createSubscriber(
+        name: 'Plan Reader Expired',
+      );
+      final archivedLifetime = await repository.createSubscriber(
+        name: 'Plan Reader Archived',
+      );
+      final noPlan = await repository.createSubscriber(
+        name: 'Plan Reader None',
+      );
+
+      // Active annual (starts this month, expires in 1 year)
+      await subscriptions.createSubscription(
+        subscriberId: annual.id,
+        edition: 'online',
+        planType: 'annual',
+        durationYears: 1,
+        startYear: today.year,
+        startMonth: today.month,
+      );
+
+      // Active multi-year (foreign)
+      await subscriptions.createSubscription(
+        subscriberId: multiYear.id,
+        edition: 'offline',
+        planType: 'multi_year',
+        durationYears: 3,
+        startYear: today.year,
+        startMonth: today.month,
+      );
+
+      // Active lifetime
+      await subscriptions.createSubscription(
+        subscriberId: lifetime.id,
+        edition: 'online',
+        planType: 'lifetime',
+        durationYears: 15,
+        startYear: today.year,
+        startMonth: today.month,
+      );
+
+      // Older active annual + newer active lifetime -> should classify as lifetime
+      await subscriptions.createSubscription(
+        subscriberId: upgradedToLifetime.id,
+        edition: 'offline',
+        planType: 'annual',
+        durationYears: 1,
+        startYear: today.year,
+        startMonth: today.month,
+      );
+      await subscriptions.createSubscription(
+        subscriberId: upgradedToLifetime.id,
+        edition: 'offline',
+        planType: 'lifetime',
+        durationYears: 15,
+        startYear: today.year + 1,
+        startMonth: today.month,
+      );
+
+      // Expired annual -> must not appear in annual plan filter
+      await subscriptions.createSubscription(
+        subscriberId: expiredAnnual.id,
+        edition: 'online',
+        planType: 'annual',
+        durationYears: 1,
+        startYear: today.year - 3,
+        startMonth: today.month,
+      );
+
+      // Active annual + archived lifetime -> archived lifetime ignored, classifies as annual
+      await subscriptions.createSubscription(
+        subscriberId: archivedLifetime.id,
+        edition: 'online',
+        planType: 'annual',
+        durationYears: 1,
+        startYear: today.year,
+        startMonth: today.month,
+      );
+      final archivedSub = await subscriptions.createSubscription(
+        subscriberId: archivedLifetime.id,
+        edition: 'online',
+        planType: 'lifetime',
+        durationYears: 15,
+        startYear: today.year + 1,
+        startMonth: today.month,
+      );
+      await subscriptions.archiveSubscription(archivedSub.id);
+
+      final allPlans = await repository.getSubscribersPage(
+        search: 'Plan Reader',
+        planFilter: SubscriberPlanFilter.all,
+      );
+      expect(allPlans.total, 7);
+
+      final annualPage = await repository.getSubscribersPage(
+        search: 'Plan Reader',
+        planFilter: SubscriberPlanFilter.annual,
+      );
+      expect(annualPage.rows.map((s) => s.id).toSet(), {
+        annual.id,
+        archivedLifetime.id,
+      });
+      expect(annualPage.rows, isNot(contains(expiredAnnual)));
+      expect(annualPage.rows, isNot(contains(noPlan)));
+
+      final multiYearPage = await repository.getSubscribersPage(
+        search: 'Plan Reader',
+        planFilter: SubscriberPlanFilter.multiYear,
+      );
+      expect(multiYearPage.rows.map((s) => s.id).toSet(), {multiYear.id});
+
+      final lifetimePage = await repository.getSubscribersPage(
+        search: 'Plan Reader',
+        planFilter: SubscriberPlanFilter.lifetime,
+      );
+      expect(lifetimePage.rows.map((s) => s.id).toSet(), {
+        lifetime.id,
+        upgradedToLifetime.id,
+      });
+
+      // Combining with origin filter
+      final foreignMulti = await repository.getSubscribersPage(
+        search: 'Plan Reader',
+        planFilter: SubscriberPlanFilter.multiYear,
+        originFilter: SubscriberOriginFilter.foreign,
+      );
+      expect(foreignMulti.total, 1);
+
+      final domesticMulti = await repository.getSubscribersPage(
+        search: 'Plan Reader',
+        planFilter: SubscriberPlanFilter.multiYear,
+        originFilter: SubscriberOriginFilter.domestic,
+      );
+      expect(domesticMulti.total, 0);
+
+      // Combining expired status with active plan filter yields empty
+      final expiredWithPlan = await repository.getSubscribersPage(
+        search: 'Plan Reader',
+        filterBy: SubscriberFilter.expired,
+        planFilter: SubscriberPlanFilter.annual,
+      );
+      expect(expiredWithPlan.total, 0);
+    },
+  );
+
+  test(
     'sorting is stable for equal names and supports descending ID',
     () async {
       final first = await repository.createSubscriber(name: 'same');

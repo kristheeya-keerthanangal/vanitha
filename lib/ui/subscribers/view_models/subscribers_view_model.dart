@@ -41,6 +41,7 @@ class SubscribersViewModel extends ChangeNotifier {
   int _request = 0;
   bool _disposed = false;
   SubscriberFilter selectedFilter = SubscriberFilter.all;
+  SubscriberPlanFilter selectedPlanFilter = SubscriberPlanFilter.all;
   SubscriberOriginFilter selectedOriginFilter = SubscriberOriginFilter.all;
 
   List<PostalOffice> activePostalOffices = [];
@@ -113,6 +114,12 @@ class SubscribersViewModel extends ChangeNotifier {
     refresh();
   }
 
+  void planFilterChanged(SubscriberPlanFilter filter) {
+    selectedPlanFilter = filter;
+    offset = 0;
+    refresh();
+  }
+
   void originFilterChanged(SubscriberOriginFilter filter) {
     selectedOriginFilter = filter;
     offset = 0;
@@ -132,6 +139,7 @@ class SubscribersViewModel extends ChangeNotifier {
         search: search,
         sortBy: sort,
         filterBy: selectedFilter,
+        planFilter: selectedPlanFilter,
         originFilter: selectedOriginFilter,
         postalOfficeRules: _selectedPostalOfficeRules,
         ascending: ascending,
@@ -147,6 +155,7 @@ class SubscribersViewModel extends ChangeNotifier {
           search: search,
           sortBy: sort,
           filterBy: selectedFilter,
+          planFilter: selectedPlanFilter,
           originFilter: selectedOriginFilter,
           postalOfficeRules: _selectedPostalOfficeRules,
           ascending: ascending,

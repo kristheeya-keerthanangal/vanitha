@@ -381,6 +381,122 @@ void main() {
   );
 
   testWidgets(
+    'plan type segments filter subscribers by active plan type',
+    (tester) async {
+      final database = AppDatabase(NativeDatabase.memory());
+      final container = ProviderContainer(
+        overrides: [databaseProvider.overrideWithValue(database)],
+      );
+      addTearDown(() async {
+        container.dispose();
+        await database.close();
+      });
+
+      final subRepo = SubscriberRepository(database);
+      final planRepo = SubscriptionRepository(database);
+      late int annualId;
+      late int multiYearId;
+      late int lifetimeId;
+
+      await tester.runAsync(() async {
+        final today = DateTime.now();
+        final annual = await subRepo.createSubscriber(name: 'Annual Reader');
+        final multiYear = await subRepo.createSubscriber(
+          name: 'Multi-Year Reader',
+        );
+        final lifetime = await subRepo.createSubscriber(
+          name: 'Lifetime Reader',
+        );
+        final expiredAnnual = await subRepo.createSubscriber(
+          name: 'Expired Annual Reader',
+        );
+        annualId = annual.id;
+        multiYearId = multiYear.id;
+        lifetimeId = lifetime.id;
+
+        await planRepo.createSubscription(
+          subscriberId: annual.id,
+          edition: 'offline',
+          planType: 'annual',
+          durationYears: 1,
+          startYear: today.year,
+          startMonth: today.month,
+        );
+        await planRepo.createSubscription(
+          subscriberId: multiYear.id,
+          edition: 'offline',
+          planType: 'multi_year',
+          durationYears: 3,
+          startYear: today.year,
+          startMonth: today.month,
+        );
+        await planRepo.createSubscription(
+          subscriberId: lifetime.id,
+          edition: 'offline',
+          planType: 'lifetime',
+          durationYears: 15,
+          startYear: today.year,
+          startMonth: today.month,
+        );
+        await planRepo.createSubscription(
+          subscriberId: expiredAnnual.id,
+          edition: 'offline',
+          planType: 'annual',
+          durationYears: 1,
+          startYear: today.year - 3,
+          startMonth: today.month,
+        );
+      });
+
+      container.read(routerProvider).go('/subscribers');
+      await tester.pumpWidget(
+        UncontrolledProviderScope(container: container, child: const MainApp()),
+      );
+      final model = container.read(subscribersViewModelProvider);
+      await tester.runAsync(model.refresh);
+      await tester.pumpAndSettle();
+
+      expect(model.total, 4);
+
+      Future<void> tapPlanSegment(String label) async {
+        await tester.tap(
+          find.descendant(
+            of: find.byType(SegmentedButton<SubscriberPlanFilter>),
+            matching: find.text(label),
+          ),
+        );
+        await tester.runAsync(model.refresh);
+        await tester.pumpAndSettle();
+      }
+
+      await tapPlanSegment('Annual');
+      expect(model.selectedPlanFilter, SubscriberPlanFilter.annual);
+      expect(model.total, 1);
+      expect(model.rows.map((s) => s.id).toSet(), {annualId});
+      expect(find.text('Annual Reader'), findsOneWidget);
+      expect(find.text('Expired Annual Reader'), findsNothing);
+
+      await tapPlanSegment('Multi-year');
+      expect(model.selectedPlanFilter, SubscriberPlanFilter.multiYear);
+      expect(model.total, 1);
+      expect(model.rows.map((s) => s.id).toSet(), {multiYearId});
+      expect(find.text('Multi-Year Reader'), findsOneWidget);
+
+      await tapPlanSegment('Lifetime');
+      expect(model.selectedPlanFilter, SubscriberPlanFilter.lifetime);
+      expect(model.total, 1);
+      expect(model.rows.map((s) => s.id).toSet(), {lifetimeId});
+      expect(find.text('Lifetime Reader'), findsOneWidget);
+
+      await tapPlanSegment('All');
+      expect(model.selectedPlanFilter, SubscriberPlanFilter.all);
+      expect(model.total, 4);
+
+      await tester.pumpWidget(const SizedBox());
+    },
+  );
+
+  testWidgets(
     'postal office dropdown dynamically filters subscribers and can be cleared',
     (tester) async {
       final database = AppDatabase(NativeDatabase.memory());

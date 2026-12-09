@@ -109,6 +109,34 @@ class SubscriptionExpiry {
     };
   }
 
+  /// Returns the SQL predicate for an active subscriber whose latest active
+  /// subscription matches [planType].
+  ///
+  /// Uses the same tie-breaking order as the dashboard (`expiryDate`, then
+  /// `startDate`, then `id` descending) so plan-type filtering matches dashboard
+  /// plan mix counts.
+  Expression<bool> activePlanTypeForSubscriber(
+    String planType,
+    Expression<int> subscriberId,
+  ) {
+    final thisMonth = currentMonth();
+    final subscriptions = _database.subscriptions;
+    final latestPlanQuery = _database.selectOnly(subscriptions)
+      ..addColumns([subscriptions.planType])
+      ..where(
+        subscriptions.subscriberId.equalsExp(subscriberId) &
+            subscriptions.archivedAt.isNull() &
+            subscriptions.expiryDate.isSmallerThanValue(thisMonth).not(),
+      )
+      ..orderBy([
+        OrderingTerm.desc(subscriptions.expiryDate.substr(1, 7)),
+        OrderingTerm.desc(subscriptions.startDate.substr(1, 7)),
+        OrderingTerm.desc(subscriptions.id),
+      ])
+      ..limit(1);
+    return subqueryExpression<String>(latestPlanQuery).equals(planType);
+  }
+
   /// Expiry months are inclusive, so a subscription expiring in the current month
   /// has not expired yet.
   static bool isExpiryDateExpired(String expiryDate, {DateTime? todayDate}) {

@@ -13,6 +13,8 @@ enum SubscriberSort { number, name }
 
 enum SubscriberFilter { all, active, expired }
 
+enum SubscriberPlanFilter { all, annual, multiYear, lifetime }
+
 enum SubscriberOriginFilter { all, domestic, foreign }
 
 enum MailingListFilter { active, expired, all }
@@ -198,6 +200,7 @@ class SubscriberRepository {
     String search = '',
     SubscriberSort sortBy = SubscriberSort.name,
     SubscriberFilter filterBy = SubscriberFilter.all,
+    SubscriberPlanFilter planFilter = SubscriberPlanFilter.all,
     SubscriberOriginFilter originFilter = SubscriberOriginFilter.all,
     List<PostalOfficeRule>? postalOfficeRules,
     bool ascending = true,
@@ -207,6 +210,7 @@ class SubscriberRepository {
     }
     final filter = _subscribersFilter(search) &
         _statusFilter(filterBy) &
+        _planFilter(planFilter) &
         _originFilter(originFilter) &
         _postalOfficeFilter(postalOfficeRules);
     return _database.transaction(() async {
@@ -323,6 +327,20 @@ class SubscriberRepository {
         : SubscriptionStatus.expired;
     return _subscriptionExpiry.statusForSubscriber(
       status,
+      _database.subscribers.id,
+    );
+  }
+
+  Expression<bool> _planFilter(SubscriberPlanFilter filter) {
+    final planType = switch (filter) {
+      SubscriberPlanFilter.all => null,
+      SubscriberPlanFilter.annual => 'annual',
+      SubscriberPlanFilter.multiYear => 'multi_year',
+      SubscriberPlanFilter.lifetime => 'lifetime',
+    };
+    if (planType == null) return const Constant(true);
+    return _subscriptionExpiry.activePlanTypeForSubscriber(
+      planType,
       _database.subscribers.id,
     );
   }

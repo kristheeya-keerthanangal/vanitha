@@ -12,6 +12,7 @@ class ControlledRepository extends SubscriberRepository {
   final offsets = <int>[];
   final searches = <String>[];
   final filters = <SubscriberFilter>[];
+  final planFilters = <SubscriberPlanFilter>[];
   final originFilters = <SubscriberOriginFilter>[];
   final officeRules = <List<PostalOfficeRule>?>[];
   @override
@@ -21,6 +22,7 @@ class ControlledRepository extends SubscriberRepository {
     String search = '',
     SubscriberSort sortBy = SubscriberSort.name,
     SubscriberFilter filterBy = SubscriberFilter.all,
+    SubscriberPlanFilter planFilter = SubscriberPlanFilter.all,
     SubscriberOriginFilter originFilter = SubscriberOriginFilter.all,
     List<PostalOfficeRule>? postalOfficeRules,
     bool ascending = true,
@@ -28,6 +30,7 @@ class ControlledRepository extends SubscriberRepository {
     offsets.add(offset);
     searches.add(search);
     filters.add(filterBy);
+    planFilters.add(planFilter);
     originFilters.add(originFilter);
     officeRules.add(postalOfficeRules);
     final request = Completer<SubscriberPage>();
@@ -84,6 +87,31 @@ void main() {
       repository.requests[2].complete(const SubscriberPage(rows: [], total: 3));
       await tick();
       expect(model.total, 3);
+    },
+  );
+
+  test(
+    'plan filter resets paging and is included in repository requests',
+    () async {
+      repository.requests[0].complete(
+        const SubscriberPage(rows: [], total: 550),
+      );
+      await tick();
+      model.changePage(25);
+      repository.requests[1].complete(
+        const SubscriberPage(rows: [], total: 550),
+      );
+      await tick();
+
+      model.planFilterChanged(SubscriberPlanFilter.lifetime);
+
+      expect(model.selectedPlanFilter, SubscriberPlanFilter.lifetime);
+      expect(model.offset, 0);
+      expect(repository.offsets.last, 0);
+      expect(repository.planFilters.last, SubscriberPlanFilter.lifetime);
+      repository.requests[2].complete(const SubscriberPage(rows: [], total: 7));
+      await tick();
+      expect(model.total, 7);
     },
   );
 

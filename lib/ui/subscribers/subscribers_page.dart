@@ -52,6 +52,29 @@ class SubscribersPage extends ConsumerWidget {
                   onSelectionChanged: (selection) =>
                       model.filterChanged(selection.single),
                 ),
+                SegmentedButton<SubscriberPlanFilter>(
+                  segments: const [
+                    ButtonSegment(
+                      value: SubscriberPlanFilter.all,
+                      label: Text('All'),
+                    ),
+                    ButtonSegment(
+                      value: SubscriberPlanFilter.annual,
+                      label: Text('Annual'),
+                    ),
+                    ButtonSegment(
+                      value: SubscriberPlanFilter.multiYear,
+                      label: Text('Multi-year'),
+                    ),
+                    ButtonSegment(
+                      value: SubscriberPlanFilter.lifetime,
+                      label: Text('Lifetime'),
+                    ),
+                  ],
+                  selected: {model.selectedPlanFilter},
+                  onSelectionChanged: (selection) =>
+                      model.planFilterChanged(selection.single),
+                ),
                 SegmentedButton<SubscriberOriginFilter>(
                   segments: const [
                     ButtonSegment(
@@ -140,6 +163,25 @@ class SubscribersPage extends ConsumerWidget {
     }
     final origin = model.selectedOriginFilter;
     final status = model.selectedFilter;
+    final plan = model.selectedPlanFilter;
+    if (plan != SubscriberPlanFilter.all) {
+      final planLabel = switch (plan) {
+        SubscriberPlanFilter.annual => 'annual',
+        SubscriberPlanFilter.multiYear => 'multi-year',
+        SubscriberPlanFilter.lifetime => 'lifetime',
+        SubscriberPlanFilter.all => '',
+      };
+      if (status == SubscriberFilter.expired) {
+        return 'No expired subscribers with an active $planLabel plan.';
+      }
+      return switch (origin) {
+        SubscriberOriginFilter.foreign =>
+          'No active foreign $planLabel subscribers.',
+        SubscriberOriginFilter.domestic =>
+          'No active domestic $planLabel subscribers.',
+        SubscriberOriginFilter.all => 'No active $planLabel subscribers.',
+      };
+    }
     if (origin == SubscriberOriginFilter.foreign) {
       return switch (status) {
         SubscriberFilter.all => 'No foreign subscribers.',
